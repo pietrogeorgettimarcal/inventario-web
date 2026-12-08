@@ -97,7 +97,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-s
   border:1px solid var(--b);border-left:4px solid var(--b2);margin-bottom:5px}
 .pnRow.ok{border-left-color:var(--vd);background:#f6fbf7}
 .pnRow.par{border-left-color:var(--am);background:#fffdf6}
-.pnRow.ext{border-left-color:var(--vm);background:#fdf3f4}
 .pnRow .d{flex:1;min-width:0}
 .pnRow .pn{font-size:13.5px;font-weight:800;
   font-family:ui-monospace,Consolas,monospace;word-break:break-all;line-height:1.2}
@@ -237,28 +236,28 @@ button.g.sm{font-size:12.5px;padding:10px;min-height:42px}
 var A = window.AUTOMOVIO;
 var $ = function(id){ return document.getElementById(id); };
 
-var LS       = "hlm_col_v1";
-var REF_PLAN = "inventario/planilha";
-var REF_STAT = "inventario/status";
-var REF_LEIT = "inventario/leituras";
+var LS       = "hlm_col_v2";
+var REF_EM   = "hl_inventario/em_processo";
+var REF_PLAN = "hl_inventario/em_processo/planilha";
+var REF_STAT = "hl_inventario/em_processo/status";
 var POLL_MS  = 8000;
 
-var ROTAS_PADRAO = ["C101-C120", "C220-C201", "C301-C320"];
+var ROTAS_PADRAO = ["C101-C120","C220-C201","C301-C320"];
 
 var S = {
   planilha:null,
+  planilhaTs:0,
   ordem:[],
   idx:0,
-  coleta:{},       /* end -> {qtd, itens:[{pn,lote,qtd,hora,ts}]} */
-  status:{},       /* seq -> {obs,ts,fonte} */
-  statusTs:{},     /* seq -> ts aplicado */
+  coleta:{},
+  status:{},
+  statusTs:{},
   rotas:ROTAS_PADRAO.slice(),
   autoAvanco:true,
-  tela:"inv",
-  ultimo:{txt:"",ok:null,ts:0}
+  tela:"inv"
 };
 
-var tmPoll = null, tmCheck = null, tmAvanc = null;
+var tmPoll=null, tmCheck=null, tmAvanc=null, ocupado=false;
 
 /* ==================== util ==================== */
 function up(v){ return String(v===null||v===undefined?"":v).trim().toUpperCase(); }
@@ -276,8 +275,8 @@ function num(v){
     s = s.indexOf(".")<s.indexOf(",")
       ? s.replace(/\./g,"").replace(",",".")
       : s.replace(/,/g,"");
-  } else if(s.indexOf(",")>=0){ s = s.replace(",","."); }
-  var n = parseFloat(s);
+  } else if(s.indexOf(",")>=0){ s=s.replace(",","."); }
+  var n=parseFloat(s);
   return isNaN(n)?0:n;
 }
 function inteiro(v){ var n=Math.round(num(v)); return n>0?n:0; }
@@ -292,7 +291,7 @@ function hoje(){
   return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());
 }
 function dataBase(){
-  return (S.planilha && S.planilha.data) ? String(S.planilha.data) : hoje();
+  return (S.planilha&&S.planilha.data)?String(S.planilha.data):hoje();
 }
 function endNorm(v){
   return up(v).replace(/\s+/g,"").replace(/-/g,"").replace(/\./g,"");
@@ -301,16 +300,16 @@ function endNorm(v){
 var tTo=null;
 function toast(txt,tipo){
   var el=$("toast"); if(!el) return;
-  el.textContent = txt;
-  el.className = "on " + (tipo||"");
+  el.textContent=txt;
+  el.className="on "+(tipo||"");
   clearTimeout(tTo);
-  tTo = setTimeout(function(){ el.className=""; }, 2600);
+  tTo=setTimeout(function(){ el.className=""; },2600);
 }
 
 /* ==================== persistência ==================== */
 function salvar(){
   try{
-    localStorage.setItem(LS, JSON.stringify({
+    localStorage.setItem(LS,JSON.stringify({
       coleta:S.coleta, status:S.status, statusTs:S.statusTs,
       idx:S.idx, rotas:S.rotas, autoAvanco:S.autoAvanco
     }));
@@ -321,20 +320,20 @@ function carregar(){
   try{
     var t=localStorage.getItem(LS); if(!t) return false;
     var o=JSON.parse(t); if(!o||typeof o!=="object") return false;
-    if(o.coleta && typeof o.coleta==="object") S.coleta = o.coleta;
-    if(o.status && typeof o.status==="object") S.status = o.status;
-    if(o.statusTs && typeof o.statusTs==="object") S.statusTs = o.statusTs;
-    if(typeof o.idx === "number") S.idx = o.idx;
-    if(Array.isArray(o.rotas) && o.rotas.length) S.rotas = o.rotas;
-    if(typeof o.autoAvanco === "boolean") S.autoAvanco = o.autoAvanco;
+    if(o.coleta&&typeof o.coleta==="object") S.coleta=o.coleta;
+    if(o.status&&typeof o.status==="object") S.status=o.status;
+    if(o.statusTs&&typeof o.statusTs==="object") S.statusTs=o.statusTs;
+    if(typeof o.idx==="number") S.idx=o.idx;
+    if(Array.isArray(o.rotas)&&o.rotas.length) S.rotas=o.rotas;
+    if(typeof o.autoAvanco==="boolean") S.autoAvanco=o.autoAvanco;
     return true;
   }catch(e){ return false; }
 }
 
 /* ==================== parser de etiqueta ==================== */
 function pnLegivel(pn){
-  var s=String(pn||""), m=s.match(/0{4,}$/);
-  return (m&&(s.length-m[0].length)>=6) ? s.slice(0,m.index) : s;
+  var s=String(pn||""),m=s.match(/0{4,}$/);
+  return (m&&(s.length-m[0].length)>=6)?s.slice(0,m.index):s;
 }
 function detectar(b){
   var c=String(b||"").trim(); if(!c) return "?";
@@ -387,7 +386,7 @@ function parseFornecedor(b){
 function interpretar(bruto){
   var limpo=String(bruto||"").replace(/[\x00-\x1F\x7F]/g,"").trim();
   if(!limpo) return null;
-  var tipo=detectar(limpo), d=null;
+  var tipo=detectar(limpo),d=null;
   if(tipo==="mando") d=parseMando(limpo);
   else if(tipo==="cation") d=parseCation(limpo);
   else if(tipo==="fornecedor") d=parseFornecedor(limpo);
@@ -397,68 +396,40 @@ function interpretar(bruto){
   return d;
 }
 
-/* ==================== produtos ==================== */
-function prodPorPn(pn){
-  var arr=(S.planilha && S.planilha.produtos) || [], alvo=alnum(pn), i;
-  for(i=0;i<arr.length;i++){ if(alnum(arr[i].pn)===alvo) return arr[i]; }
-  var sem=alvo.replace(/0+$/,"");
-  for(i=0;i<arr.length;i++){
-    if(alnum(arr[i].pn).replace(/0+$/,"")===sem) return arr[i];
-  }
-  return null;
-}
-function cxDe(qtd, pn){
-  var p=prodPorPn(pn);
-  if(!p||!p.mult) return null;
-  var q=inteiro(qtd); if(!q) return null;
-  return Math.ceil(q/p.mult);
-}
-
 /* ==================== rota ==================== */
 function parseRota(txt){
   var s=up(txt).replace(/\s/g,"");
   var m=s.match(/^([A-Z]+)(\d+)-([A-Z]*)(\d+)$/);
   if(!m) return null;
-  var pre1=m[1], n1=m[2], pre2=m[3]||m[1], n2=m[4];
-  var w=Math.max(n1.length, n2.length);
-  return {
-    pre:pre1,
-    ini:parseInt(n1,10),
-    fim:parseInt(n2,10),
-    larg:Math.max(w,3)
-  };
+  var pre1=m[1],n1=m[2],pre2=m[3]||m[1],n2=m[4];
+  var w=Math.max(n1.length,n2.length);
+  return {pre:pre1,ini:parseInt(n1,10),fim:parseInt(n2,10),larg:Math.max(w,3)};
 }
 function montarOrdem(){
-  var existentes={}, linhas=(S.planilha && S.planilha.linhas) || [], i, j, r, p, n, out=[], vista={};
-
+  var existentes={},linhas=(S.planilha&&S.planilha.linhas)||[],i,r,p,n,out=[],vista={};
   for(i=0;i<linhas.length;i++){
     var e=endNorm(linhas[i].end);
     if(e) existentes[e]=1;
   }
-
-  /* 1) percorre as rotas configuradas, na ordem */
   for(i=0;i<S.rotas.length;i++){
     r=parseRota(S.rotas[i]);
     if(!r) continue;
-    var passo = (r.fim>=r.ini) ? 1 : -1;
-    n = r.ini;
-    var guard=0;
-    while(guard++ < 5000){
-      p = r.pre + ("000000"+n).slice(-r.larg);
-      if(existentes[p] && !vista[p]){ vista[p]=1; out.push(p); }
+    var passo=(r.fim>=r.ini)?1:-1, guard=0;
+    n=r.ini;
+    while(guard++<5000){
+      p=r.pre+("000000"+n).slice(-r.larg);
+      if(existentes[p]&&!vista[p]){ vista[p]=1; out.push(p); }
       if(n===r.fim) break;
-      n += passo;
+      n+=passo;
     }
   }
-
-  /* 2) acrescenta endereços da planilha fora das rotas */
   var resto=[];
   for(i=0;i<linhas.length;i++){
     var e2=endNorm(linhas[i].end);
-    if(e2 && !vista[e2] && resto.indexOf(e2)<0){ vista[e2]=1; resto.push(e2); }
+    if(e2&&!vista[e2]&&resto.indexOf(e2)<0){ vista[e2]=1; resto.push(e2); }
   }
   resto.sort(function(a,b){
-    var pa=a.match(/^([A-Z]+)(\d+)$/), pb=b.match(/^([A-Z]+)(\d+)$/);
+    var pa=a.match(/^([A-Z]+)(\d+)$/),pb=b.match(/^([A-Z]+)(\d+)$/);
     if(pa&&pb){
       if(pa[1]!==pb[1]) return pa[1]<pb[1]?-1:1;
       return parseInt(pa[2],10)-parseInt(pb[2],10);
@@ -467,47 +438,45 @@ function montarOrdem(){
   });
   return out.concat(resto);
 }
-
 function linhasEnd(end){
-  var linhas=(S.planilha && S.planilha.linhas) || [], out=[], i, e=endNorm(end);
+  var linhas=(S.planilha&&S.planilha.linhas)||[],out=[],i,e=endNorm(end);
   for(i=0;i<linhas.length;i++){
     if(endNorm(linhas[i].end)===e) out.push(linhas[i]);
   }
   return out;
 }
 function esperadoEnd(end){
-  var lin=linhasEnd(end), i, qtd=0, mapa={}, itens=[];
+  var lin=linhasEnd(end),i,qtd=0,mapa={},itens=[];
   for(i=0;i<lin.length;i++){
     var q=inteiro(lin[i].qtd);
-    qtd += q;
+    qtd+=q;
     var k=alnum(lin[i].pn);
-    if(!mapa[k]) mapa[k]={pn:up(lin[i].pn), qtd:0, lotes:[]};
-    mapa[k].qtd += q;
-    mapa[k].lotes.push(up(lin[i].lote));
-    itens.push({pn:up(lin[i].pn), qtd:q, lote:up(lin[i].lote), seq:lin[i].seq});
+    if(!mapa[k]) mapa[k]={pn:up(lin[i].pn),qtd:0};
+    mapa[k].qtd+=q;
+    itens.push({pn:up(lin[i].pn),qtd:q,lote:up(lin[i].lote),seq:lin[i].seq,
+      cx:inteiro(lin[i].cx)});
   }
-  return {end:endNorm(end), qtd:qtd, mapa:mapa, itens:itens};
+  return {end:endNorm(end),qtd:qtd,mapa:mapa,itens:itens};
 }
 function coletaEnd(end){
   var c=S.coleta[endNorm(end)];
-  return c || {qtd:0, itens:[]};
+  return c||{qtd:0,itens:[]};
 }
 function estadoEnd(end){
-  var esp=esperadoEnd(end), col=coletaEnd(end);
-  var falta = esp.qtd - col.qtd;
-  var est = "pendente";
-  if(esp.qtd<=0) est = "semdiv";
-  else if(col.qtd<=0) est = "pendente";
-  else if(col.qtd<spes.qtd) est = "parcial";
-  else if(col.qtd===esp.qtd) est = "ok";
-  else est = "excedeu";
-  return {esp:esp, col:col, falta:falta, estado:est};
+  var esp=esperadoEnd(end),col=coletaEnd(end);
+  var falta=esp.qtd-col.qtd, est="pendente";
+  if(esp.qtd<=0) est="semdiv";
+  else if(col.qtd<=0) est="pendente";
+  else if(col.qtd<esp.qtd) est="parcial";
+  else if(col.qtd===esp.qtd) est="ok";
+  else est="excedeu";
+  return {esp:esp,col:col,falta:falta,estado:est};
 }
 function endAtual(){
   if(!S.ordem.length) return "";
   if(S.idx<0) S.idx=0;
   if(S.idx>S.ordem.length-1) S.idx=S.ordem.length-1;
-  return S.ordem[S.idx] || "";
+  return S.ordem[S.idx]||"";
 }
 
 /* ==================== status compartilhado ==================== */
@@ -515,48 +484,97 @@ function obsDe(seq){
   var st=S.status[String(seq)];
   return st?up(st.obs||""):"";
 }
-function gravarStatus(seq, obs, end, pn, lote, qtd){
-  var ts=Date.now(), o=up(obs);
-  S.status[String(seq)]={obs:o, ts:ts, fonte:"MOBILE", end:up(end||"")};
+function gravarStatus(seq,obs,end,pn,lote,qtd,cx){
+  var ts=Date.now(),o=up(obs);
+  S.status[String(seq)]={obs:o,ts:ts,fonte:"MOBILE",end:up(end||"")};
   S.statusTs[String(seq)]=ts;
   salvar();
   if(!A||!A.put) return;
-  var cx=cxDe(qtd,pn);
-  A.put(REF_STAT + "/" + dataBase() + "/" + seq, {
+  A.put(REF_STAT+"/"+seq,{
     obs:o, end:up(end||""), pn:up(pn||""), lote:up(lote||""),
-    qtd:inteiro(qtd), cx:cx===null?0:cx, fonte:"MOBILE", ts:ts
+    qtd:inteiro(qtd), cx:inteiro(cx||0), fonte:"MOBILE", ts:ts
   }).catch(function(){});
 }
 function marcarEnderecoOk(end){
-  var lin=linhasEnd(end), i, n=0;
+  var lin=linhasEnd(end),i,n=0;
   for(i=0;i<lin.length;i++){
     if(obsDe(lin[i].seq)) continue;
-    gravarStatus(lin[i].seq, "OK", lin[i].end, lin[i].pn, lin[i].lote, lin[i].qtd);
+    gravarStatus(lin[i].seq,"OK",lin[i].end,lin[i].pn,lin[i].lote,lin[i].qtd,lin[i].cx);
     n++;
   }
   return n;
 }
 function puxarStatus(){
   if(!A||!A.carregarSync) return;
-  A.carregarSync(REF_STAT + "/" + dataBase()).then(function(r){
+  A.carregarSync(REF_STAT).then(function(r){
     if(r.erro||!r.dados) return;
-    var mudou=false, k, reg, ts;
+    var mudou=false,k,reg,ts;
     for(k in r.dados){
       if(!r.dados.hasOwnProperty(k)) continue;
       reg=r.dados[k];
       if(!reg||typeof reg!=="object") continue;
       ts=num(reg.ts); if(!ts) continue;
       if((S.statusTs[k]||0)>=ts) continue;
-      S.status[k]={obs:up(reg.obs||""), ts:ts, fonte:up(reg.fonte||"PC"), end:up(reg.end||"")};
+      S.status[k]={obs:up(reg.obs||""),ts:ts,fonte:up(reg.fonte||"PC"),end:up(reg.end||"")};
       S.statusTs[k]=ts;
       mudou=true;
     }
     if(mudou){ salvar(); render(); }
   }).catch(function(){});
 }
+
+/* ==================== checagem da planilha ==================== */
+function aplicarPlanilha(pl,ts){
+  S.planilha=pl;
+  S.planilhaTs=ts;
+  S.ordem=montarOrdem();
+  if(S.idx>S.ordem.length-1) S.idx=0;
+  if(!S.ordem.length) S.idx=0;
+  salvar();
+  render();
+  return true;
+}
+function limparProcesso(){
+  S.planilha=null;
+  S.planilhaTs=0;
+  S.ordem=[];
+  S.idx=0;
+  S.coleta={};
+  S.status={};
+  S.statusTs={};
+  salvar();
+  render();
+}
+function checarPlanilha(cb){
+  if(!A||!A.carregarSync){ if(cb) cb(false); return; }
+  if(ocupado) return;
+  ocupado=true;
+  A.carregarSync(REF_PLAN).then(function(r){
+    ocupado=false;
+    if(r.erro||!r.dados||!Array.isArray(r.dados.linhas)||!r.dados.linhas.length){
+      if(S.planilha){
+        limparProcesso();
+        toast("Conferência finalizada no desktop — nada em processo","aviso");
+      }
+      if(cb) cb(false);
+      return;
+    }
+    var ts=num(r.dados.atualizado_em);
+    if(!S.planilha||S.planilhaTs!==ts){
+      aplicarPlanilha(r.dados,ts);
+      toast(r.dados.linhas.length+" linhas · "+S.ordem.length+" endereços","ok");
+    }
+    if(cb) cb(true);
+  }).catch(function(){
+    ocupado=false;
+    if(cb) cb(false);
+  });
+}
 function ligarPoll(){
   if(tmPoll) clearInterval(tmPoll);
-  tmPoll=setInterval(puxarStatus, POLL_MS);
+  tmPoll=setInterval(function(){
+    checarPlanilha(function(ok){ if(ok) puxarStatus(); });
+  },POLL_MS);
 }
 
 /* ==================== leitura ==================== */
@@ -564,308 +582,223 @@ function processarScan(txt){
   var bruto=String(txt||"").replace(/[\x00-\x1F\x7F]/g,"").trim();
   if(!bruto) return;
   var end=endAtual();
-  if(!end){ toast("Sem endereço. Sincronize a planilha.","erro"); return; }
+  if(!end){ toast("Sem endereço. Sincronize primeiro.","erro"); return; }
 
   var d=interpretar(bruto);
   var inp=$("scanIn");
 
-  if(!d || d.tipo==="fornecedor" || !d.pn){
-    feedback(false, "não é etiqueta de produto");
-    if(inp){ inp.className="alerta"; }
+  if(!d||d.tipo==="fornecedor"||!d.pn){
+    feedback(false,"NÃO É PRODUTO");
     beep(false);
-    toast("Etiqueta recusada — não tem part number","erro");
-    registrarLog(end, {pn:"", lote:d?up(d.lote):"", qtd:0, tipo:"recusado"});
+    toast("Etiqueta recusada — sem part number","erro");
+    registrarLog(end,{pn:"",lote:d?up(d.lote):"",qtd:0,tipo:"recusado"});
     return;
   }
 
-  var pn=up(d.pn), qtd=inteiro(d.quantidade), lote=up(d.lote);
-  var esp=esperadoEnd(end);
-  var col=coletaEnd(end);
-
+  var pn=up(d.pn),qtd=inteiro(d.quantidade),lote=up(d.lote);
+  var esp=esperadoEnd(end),col=coletaEnd(end);
   var novo=qtd>0?qtd:1;
-  col.qtd += novo;
-  col.itens.unshift({pn:pn, lote:lote, qtd:novo, hora:hora(), ts:Date.now()});
 
-  /* PN previsto neste endereço? */
-  var chave=alnum(pn);
-  var previsto = false;
-  for(var k in esperadoMapa(esp)){ if(k===chave){ previsto=true; break; } }
-
-  S.coleta[endNorm(end)] = col;
+  col.qtd+=novo;
+  col.itens.unshift({pn:pn,lote:lote,qtd:novo,hora:hora(),ts:Date.now()});
+  if(col.itens.length>400) col.itens.length=400;
+  S.coleta[endNorm(end)]=col;
   salvar();
 
   var depois=coletaEnd(end);
-  var falta = esp.qtd - depois.qtd;
+  var falta=esp.qtd-depois.qtd;
+  var previsto=false,chave=alnum(pn);
+  for(var k in esp.mapa){ if(k===chave){ previsto=true; break; } }
 
   if(esp.qtd<=0){
-    feedback(true, "+"+milhar(novo));
-    toast("Somado "+novo+" — este endereço não tem expectativa na planilha","aviso");
+    feedback(true,"+"+milhar(novo));
     beep(true);
+    toast("Somado "+novo+" — endereço sem expectativa na planilha","aviso");
     render();
     return;
   }
 
-  if(depois.qtd === esp.qtd){
-    feedback(true, "COMPLETO");
+  if(depois.qtd===esp.qtd){
+    feedback(true,"COMPLETO");
     beep(true);
     try{ if(navigator.vibrate) navigator.vibrate([40,60,40]); }catch(e){}
     var n=marcarEnderecoOk(end);
-    toast(esc(end)+" completo · "+milhar(esp.qtd)+" pç"+
-      (n?" · "+n+" linha(s) OK":""),"ok");
+    toast(end+" completo · "+milhar(esp.qtd)+" pç"+(n?" · "+n+" linha(s) OK":""),"ok");
     render();
     if(S.autoAvanco) agendarAvanco();
     return;
   }
 
-  if(depois.qtd > esp.qtd){
-    feedback(false, "EXCEDEU");
+  if(depois.qtd>esp.qtd){
+    feedback(false,"EXCEDEU");
     beep(false);
     try{ if(navigator.vibrate) navigator.vibrate([90,60,90]); }catch(e){}
-    toast("Passou de "+milhar(esp.qtd)+" em "+milhar(depois.qtd-esp.qtd)+
-      " — item de outro endereço","erro");
+    toast("Passou "+milhar(depois.qtd-esp.qtd)+" peça(s) — item de outro endereço","erro");
     render();
     return;
   }
 
-  /* ainda falta */
-  feedback(true, "+"+milhar(novo));
+  feedback(true,"+"+milhar(novo));
   beep(true);
-  if(!previsto){
-    toast("Somado "+novo+" · PN não previsto aqui · falta "+milhar(falta),"aviso");
-  } else {
-    toast("+"+novo+" · falta "+milhar(falta)+" pç","ok");
-  }
+  if(!previsto) toast("Somado "+novo+" · PN não previsto aqui · falta "+milhar(falta),"aviso");
+  else toast("+"+novo+" · falta "+milhar(falta)+" pç","ok");
   render();
 }
-function esperadoMapa(esp){ return esp.mapa || {}; }
 
-function registrarLog(end, item){
+function registrarLog(end,item){
   var col=coletaEnd(end);
   col.itens.unshift({
-    pn:up(item.pn||""), lote:up(item.lote||""), qtd:inteiro(item.qtd||0),
-    hora:hora(), ts:Date.now(), tipo:item.tipo||""
+    pn:up(item.pn||""),lote:up(item.lote||""),qtd:inteiro(item.qtd||0),
+    hora:hora(),ts:Date.now(),tipo:item.tipo||""
   });
   if(col.itens.length>400) col.itens.length=400;
   S.coleta[endNorm(end)]=col;
   salvar();
 }
 
-function feedback(ok, txt){
+function feedback(ok,txt){
   var inp=$("scanIn");
-  if(inp){ inp.className = ok?"ok":"alerta"; }
+  if(inp) inp.className=ok?"ok":"alerta";
   var st=$("scanSt");
-  if(st){
-    st.textContent = txt || (ok?"OK":"ERRO");
-    st.className = "st " + (ok?"on":"");
-  }
-  S.ultimo = {txt:txt||"", ok:ok, ts:Date.now()};
+  if(st){ st.textContent=txt||(ok?"OK":"ERRO"); st.className="st "+(ok?"on":""); }
   setTimeout(function(){
     var i2=$("scanIn"); if(i2) i2.className="";
     var s2=$("scanSt"); if(s2){ s2.textContent="PRONTO"; s2.className="st on"; }
-  }, 1100);
+  },1100);
 }
-
-var beep = function(ok){
+var beep=function(ok){
   try{
     var C=window.AudioContext||window.webkitAudioContext;
     if(!C) return;
     if(!beep.ctx) beep.ctx=new C();
     var c=beep.ctx;
     if(c.state==="suspended") c.resume();
-    var o=c.createOscillator(), g=c.createGain();
+    var o=c.createOscillator(),g=c.createGain();
     o.connect(g); g.connect(c.destination);
-    o.type = ok?"sine":"square";
-    o.frequency.value = ok?1300:300;
-    g.gain.value = 0.08;
+    o.type=ok?"sine":"square";
+    o.frequency.value=ok?1300:300;
+    g.gain.value=0.08;
     o.start();
-    setTimeout(function(){ try{ o.stop(); }catch(e){} }, ok?80:210);
+    setTimeout(function(){ try{ o.stop(); }catch(e){} },ok?80:210);
   }catch(e){}
 };
-
-/* ==================== sincronização ==================== */
-function sincronizar(){
-  if(!A||!A.carregarSync){ toast("comum.js não carregou","erro"); return; }
-  A.carregarSync(REF_PLAN).then(function(r){
-    if(r.erro||!r.dados||!Array.isArray(r.dados.linhas)||!r.dados.linhas.length){
-      S.planilha=null; S.ordem=[]; render();
-      toast("Nenhuma planilha publicada pelo desktop","erro");
-      return;
-    }
-    S.planilha=r.dados;
-    carregarProdutos(r.dados.produtos);
-    S.ordem=montarOrdem();
-    if(S.idx>S.ordem.length-1) S.idx=0;
-    salvar(); render(); puxarStatus();
-    toast(S.ordem.length+" endereços na rota · "+r.dados.linhas.length+" linhas","ok");
-  }).catch(function(){ toast("Falha ao ler a planilha","erro"); });
-}
-
-function carregarProdutos(daPlanilha){
-  S.planilha.produtos = Array.isArray(daPlanilha) ? daPlanilha : [];
-  if(S.planilha.produtos.length) return;
-  if(!A||!A.carregarSync) return;
-  A.carregarSync("cadastros/produtos_mestre").then(function(r){
-    if(r.erro||!r.dados) return;
-    var out=[], k;
-    function add(v){
-      if(!v||typeof v!=="object") return;
-      var pn=up(v.partNumber||v.pn); if(!pn) return;
-      out.push({
-        pn:pn, desc:up(v.descricao||v.desc),
-        mult: inteiro(v.multiploCaixa)||inteiro(v.multiploPallet)||inteiro(v.quantidadePadrao)
-      });
-    }
-    if(Object.prototype.toString.call(r.dados)==="[object Array]"){
-      for(k=0;k<r.dados.length;k++) add(r.dados[k]);
-    } else {
-      for(k in r.dados){ if(r.dados.hasOwnProperty(k)) add(r.dados[k]); }
-    }
-    S.planilha.produtos=out;
-    render();
-  }).catch(function(){});
-}
 
 /* ==================== render ==================== */
 function render(){
   var end=endAtual();
   var st=end?estadoEnd(end):null;
 
-  $("topEnd").textContent = end || "—";
-  $("nEnd").textContent = end || "—";
+  $("topEnd").textContent=end||"—";
+  $("nEnd").textContent=end||"—";
 
   if(st){
     var pct=st.esp.qtd?Math.round(st.col.qtd/st.esp.qtd*100):0;
-    $("topQtd").textContent = milhar(st.col.qtd)+" / "+milhar(st.esp.qtd);
-    $("topPct").textContent = (st.esp.qtd?pct+"%":"sem expectativa");
-    $("nInfo").textContent = st.esp.qtd
-      ? (st.falta>0?("falta "+milhar(st.falta)):(st.falta===0?"completo":"excedeu"))
-      : "sem expectativa";
+    $("topQtd").textContent=milhar(st.col.qtd)+" / "+milhar(st.esp.qtd);
+    $("topPct").textContent=(st.esp.qtd?pct+"%":"sem expectativa");
+    $("nInfo").textContent=st.esp.qtd
+      ?(st.falta>0?("falta "+milhar(st.falta)):(st.falta===0?"completo":"excedeu"))
+      :"sem expectativa";
   } else {
-    $("topQtd").textContent = "0 / 0";
-    $("topPct").textContent = "—";
-    $("nInfo").textContent = "sem planilha";
+    $("topQtd").textContent="0 / 0";
+    $("topPct").textContent="—";
+    $("nInfo").textContent="sem planilha";
   }
 
-  var barra=$("barra");
   document.querySelectorAll("#barra button").forEach(function(b){
-    b.classList.toggle("on", b.getAttribute("data-tab")===S.tela);
+    b.classList.toggle("on",b.getAttribute("data-tab")===S.tela);
   });
 
-  var app=$("app");
-  var scan=$("scanBar");
+  var app=$("app"), scan=$("scanBar");
 
-  if(!S.planilha || !S.ordem.length){
-    barra.className="";
+  if(!S.planilha||!S.ordem.length){
+    $("barra").className="";
     scan.style.display="none";
-    app.innerHTML =
-      '<div class="box vm"><b>Nenhuma planilha recebida do desktop.</b><br><br>'+
-      'No computador, abra o <b>inventario.html</b>, importe a planilha e clique em '+
-      '<b>PUBLICAR NO CELULAR</b>.</div>'+
-      '<button type="button" class="g pri" data-act="sync">SINCRONIZAR AGORA</button>';
+    app.innerHTML=
+      '<div class="box vm"><b>Nenhuma conferência em processo.</b><br><br>'+
+      'No computador, abra o <b>inventario.html</b> e cole a planilha. '+
+      'Ela entra automaticamente em <b>em_processo</b> e aparece aqui em até 8 segundos.</div>'+
+      '<button type="button" class="g pri" data-act="sync">VERIFICAR AGORA</button>'+
+      '<div style="height:8px"></div>'+
+      (A?"":'<div class="box am">comum.js não carregou — confira se está na mesma pasta.</div>');
     return;
   }
 
-  scan.style.display = (S.tela==="inv") ? "block" : "none";
+  scan.style.display=(S.tela==="inv")?"block":"none";
 
-  if(S.tela==="rota"){ app.innerHTML = telaRota(); return; }
-  if(S.tela==="conf"){ app.innerHTML = telaConf(); return; }
-  app.innerHTML = telaColeta(end, st);
+  if(S.tela==="rota"){ app.innerHTML=telaRota(); return; }
+  if(S.tela==="conf"){ app.innerHTML=telaConf(); return; }
+  app.innerHTML=telaColeta(end,st);
 }
 
-function telaColeta(end, st){
-  var h="", i;
-  var esp=st.esp, col=st.col;
-  var cxEsp=0, cxCol=0;
+function telaColeta(end,st){
+  var h="",i;
+  var esp=st.esp,col=st.col;
 
-  for(var k in esp.mapa){
-    if(!esp.mapa.hasOwnProperty(k)) continue;
-  }
-
-  h += '<div class="qgrid">'+
+  h+='<div class="qgrid">'+
     '<div class="esp"><b>'+milhar(esp.qtd)+'</b><small>esperado</small></div>'+
     '<div class="col'+(st.estado==="excedeu"?" ruim":"")+'"><b>'+milhar(col.qtd)+
-    '</b><small>coletado</small></div>'+
-    '</div>';
+    '</b><small>coletado</small></div></div>';
 
-  h += '<div class="qgrid">'+
+  h+='<div class="qgrid">'+
     '<div class="'+(st.falta>0?"rst":(st.falta===0?"col":"col ruim"))+'">'+
     '<b>'+(st.falta>0?milhar(st.falta):(st.falta===0?"0":"-"+milhar(-st.falta)))+
     '</b><small>falta</small></div>'+
-    '<div class="esp"><b>'+esp.itens.length+'</b><small>linhas</small></div>'+
-    '</div>';
+    '<div class="esp"><b>'+esp.itens.length+'</b><small>linhas</small></div></div>';
 
   if(st.estado==="excedeu"){
-    h += '<div class="faixa vm">⚠ Quantidade excedeu em '+milhar(col.qtd-esp.qtd)+
+    h+='<div class="faixa vm">⚠ Excedeu em '+milhar(col.qtd-esp.qtd)+
       ' peça(s). Algum item não pertence a este endereço.</div>';
   } else if(st.estado==="ok"){
-    h += '<div class="faixa ok">✔ Endereço completo · '+milhar(esp.qtd)+
-      ' peças conferidas.</div>';
+    h+='<div class="faixa ok">✔ Endereço completo · '+milhar(esp.qtd)+' peças.</div>';
   } else if(st.estado==="parcial"){
-    h += '<div class="faixa pt">Faltam '+milhar(st.falta)+
-      ' peça(s) para fechar este endereço.</div>';
+    h+='<div class="faixa pt">Faltam '+milhar(st.falta)+' peça(s).</div>';
   } else if(st.estado==="semdiv"){
-    h += '<div class="faixa pd">Este endereço não tem expectativa na planilha. '+
-      'O que for lido fica registrado.</div>';
+    h+='<div class="faixa pd">Este endereço não tem expectativa na planilha.</div>';
   } else {
-    h += '<div class="faixa pd">Aguardando a primeira leitura deste endereço.</div>';
+    h+='<div class="faixa pd">Aguardando a primeira leitura.</div>';
   }
 
   if(esp.itens.length){
-    h += '<h3 class="sec">previsto aqui ('+esp.itens.length+')</h3>';
-    var visto={};
+    h+='<h3 class="sec">previsto aqui ('+esp.itens.length+')</h3>';
     for(i=0;i<esp.itens.length;i++){
       var it=esp.itens[i];
-      var ck=alnum(it.pn);
-      var lido=0, loteLido="";
-      for(var j=0;j<col.itens.length;j++){
-        if(alnum(col.itens[j].pn)===ck){
-          lido+=inteiro(col.itens[j].qtd);
-          if(!loteLido) loteLido=col.itens[j].lote;
-        }
+      var ck=alnum(it.pn),lido=0,j;
+      for(j=0;j<col.itens.length;j++){
+        if(alnum(col.itens[j].pn)===ck) lido+=inteiro(col.itens[j].qtd);
       }
-      var cls = lido<=0?"":(lido>=it.qtd?"ok":"par");
-      var cx = cxDe(it.qtd, it.pn);
-      h += '<div class="pnRow '+cls+'">'+
-        '<div class="d">'+
-          '<div class="pn">'+esc(it.pn)+'</div>'+
-          '<div class="mt">'+(it.lote?'lote '+esc(it.lote):'sem lote')+
-          ' · seq '+esc(it.seq)+'</div>'+
-        '</div>'+
-        '<div class="q">'+
-          '<b>'+(lido?milhar(lido):"—")+'</b>'+
-          '<small>de '+milhar(it.qtd)+'</small>'+
-        '</div>'+
-      '</div>';
+      var cls=lido<=0?"":(lido>=it.qtd?"ok":"par");
+      h+='<div class="pnRow '+cls+'">'+
+        '<div class="d"><div class="pn">'+esc(it.pn)+'</div>'+
+        '<div class="mt">'+(it.lote?'lote '+esc(it.lote):'sem lote')+
+        (it.seq?' · seq '+esc(it.seq):'')+'</div></div>'+
+        '<div class="q"><b>'+(lido?milhar(lido):"—")+'</b>'+
+        '<small>de '+milhar(it.qtd)+'</small></div></div>';
     }
   }
 
   if(col.itens.length){
-    h += '<h3 class="sec">últimas leituras ('+col.itens.length+')</h3>';
-    for(i=0;i<col.itens.length && i<20;i++){
+    h+='<h3 class="sec">últimas leituras ('+col.itens.length+')</h3>';
+    for(i=0;i<col.itens.length&&i<20;i++){
       var L=col.itens[i];
-      var ruim = L.tipo==="recusado";
-      h += '<div class="lei'+(ruim?" vm":"")+'">'+
+      h+='<div class="lei'+(L.tipo==="recusado"?" vm":"")+'">'+
         '<span class="pn">'+esc(L.pn||"RECUSADA")+'</span>'+
         '<span class="q">'+(L.qtd?milhar(L.qtd):"—")+'</span>'+
         '<span class="h">'+esc(L.hora)+'</span></div>';
     }
   } else {
-    h += '<div class="vazio">Bipe a primeira etiqueta deste endereço.</div>';
+    h+='<div class="vazio">Bipe a primeira etiqueta deste endereço.</div>';
   }
 
-  h += '<div style="height:8px"></div>';
-  h += '<div class="b2">'+
+  h+='<div style="height:8px"></div>';
+  h+='<div class="b2">'+
     '<button type="button" class="g vd sm" data-act="forcarOk">MARCAR OK</button>'+
-    '<button type="button" class="g vm sm" data-act="zerar">ZERAR COLETA</button>'+
-    '</div>';
+    '<button type="button" class="g vm sm" data-act="zerar">ZERAR COLETA</button></div>';
 
   return h;
 }
 
 function telaRota(){
-  var h="", i, e, st, cls, ix;
-  var ok=0, par=0, pd=0, ext=0;
-
+  var h="",i,e,st,cls,ix,ok=0,par=0,pd=0,ext=0;
   for(i=0;i<S.ordem.length;i++){
     st=estadoEnd(S.ordem[i]);
     if(st.estado==="ok") ok++;
@@ -873,88 +806,71 @@ function telaRota(){
     else if(st.estado==="excedeu") ext++;
     else pd++;
   }
-
-  h += '<div class="qgrid">'+
+  h+='<div class="qgrid">'+
     '<div class="col"><b>'+ok+'</b><small>completos</small></div>'+
-    '<div class="rst"><b>'+par+'</b><small>parciais</small></div>'+
-    '</div>';
-  h += '<div class="qgrid">'+
+    '<div class="rst"><b>'+par+'</b><small>parciais</small></div></div>';
+  h+='<div class="qgrid">'+
     '<div class="'+(ext?"col ruim":"esp")+'"><b>'+ext+'</b><small>excedidos</small></div>'+
-    '<div class="esp"><b>'+pd+'</b><small>pendentes</small></div>'+
-    '</div>';
+    '<div class="esp"><b>'+pd+'</b><small>pendentes</small></div></div>';
 
-  h += '<h3 class="sec">rota ('+S.ordem.length+' endereços)</h3>';
-
+  h+='<h3 class="sec">rota ('+S.ordem.length+' endereços)</h3>';
   for(i=0;i<S.ordem.length;i++){
-    e=S.ordem[i];
-    st=estadoEnd(e);
-    cls = st.estado==="ok"?"ok":(st.estado==="parcial"?"par":
-          (st.estado==="excedeu"?"ext":"pd"));
-    ix = (i+1<10?"0":"")+(i+1);
-    h += '<div class="rota '+cls+(i===S.idx?" cur":"")+'" data-go="'+i+'">'+
+    e=S.ordem[i]; st=estadoEnd(e);
+    cls=st.estado==="ok"?"ok":(st.estado==="parcial"?"par":
+        (st.estado==="excedeu"?"ext":"pd"));
+    ix=(i+1<10?"0":"")+(i+1);
+    h+='<div class="rota '+cls+(i===S.idx?" cur":"")+'" data-go="'+i+'">'+
       '<span class="ix">'+ix+'</span>'+
-      '<div class="d">'+
-        '<div class="e">'+esc(e)+'</div>'+
-        '<div class="mt">'+milhar(st.col.qtd)+' de '+milhar(st.esp.qtd)+
-        (st.esp.qtd?" · "+Math.round(st.col.qtd/st.esp.qtd*100)+"%":"")+'</div>'+
-      '</div>'+
-      '<span class="n">'+(st.estado==="ok"?"✔":(st.estado==="excedeu"?"✖":""))+'</span>'+
-    '</div>';
+      '<div class="d"><div class="e">'+esc(e)+'</div>'+
+      '<div class="mt">'+milhar(st.col.qtd)+' de '+milhar(st.esp.qtd)+
+      (st.esp.qtd?' · '+Math.round(st.col.qtd/st.esp.qtd*100)+'%':'')+'</div></div>'+
+      '<span class="n">'+(st.estado==="ok"?"✔":(st.estado==="excedeu"?"✖":""))+'</span></div>';
   }
-
   return h;
 }
 
 function telaConf(){
   var h="";
-  h += '<div class="box">A ordem da rota vem das faixas abaixo. '+
-    'Aceita subida (C101-C120) e descida (C220-C201). '+
-    'Endereços da planilha que não estão nas faixas entram no fim, em ordem crescente.</div>';
+  h+='<div class="box">A ordem da rota vem das faixas abaixo. Aceita subida (C101-C120) '+
+    'e descida (C220-C201). Endereços da planilha fora das faixas entram no fim, '+
+    'em ordem crescente.</div>';
 
-  h += '<div class="card">'+
-    '<h3 class="sec" style="margin-top:0">FAIXAS DA ROTA</h3>'+
-    '<div id="rotasBox">';
+  h+='<div class="card"><h3 class="sec" style="margin-top:0">FAIXAS DA ROTA</h3>';
   for(var i=0;i<S.rotas.length;i++){
-    h += '<div class="lei"><span class="pn" style="font-size:14px">'+esc(S.rotas[i])+
+    h+='<div class="lei"><span class="pn" style="font-size:14px">'+esc(S.rotas[i])+
       '</span><span class="h">#'+(i+1)+'</span></div>';
   }
-  h += '</div>'+
-    '<button type="button" class="g sm" data-act="edRota" style="margin-top:8px">'+
+  h+='<button type="button" class="g sm" data-act="edRota" style="margin-top:8px">'+
     'EDITAR FAIXAS</button></div>';
 
-  h += '<div class="card">'+
-    '<h3 class="sec" style="margin-top:0">COMPORTAMENTO</h3>'+
+  h+='<div class="card"><h3 class="sec" style="margin-top:0">COMPORTAMENTO</h3>'+
     '<button type="button" class="g sm '+(S.autoAvanco?"pri":"")+'" data-act="toggleAuto">'+
     'Avançar automático: '+(S.autoAvanco?"LIGADO":"DESLIGADO")+'</button>'+
     '<div style="height:7px"></div>'+
-    '<button type="button" class="g sm" data-act="sync">SINCRONIZAR PLANILHA</button>'+
+    '<button type="button" class="g sm" data-act="sync">VERIFICAR PLANILHA AGORA</button>'+
     '</div>';
 
-  h += '<div class="card">'+
-    '<h3 class="sec" style="margin-top:0">COLETOR</h3>'+
+  h+='<div class="card"><h3 class="sec" style="margin-top:0">COLETOR</h3>'+
     '<div style="font-size:12.5px;line-height:1.6;color:#5b6675">'+
     'Configure o coletor em modo <b>teclado (HID)</b> com <b>sufixo Enter</b>. '+
-    'O campo de leitura fica sempre ativo nesta tela.<br><br>'+
-    'Se o coletor não enviar Enter, o app tenta identificar a etiqueta sozinho '+
-    'meio segundo após a última tecla.</div>'+
+    'O campo de leitura fica sempre ativo na aba COLETAR.<br><br>'+
+    'Sem Enter, o app identifica a etiqueta 0,5 s após a última tecla.</div>'+
     '<div style="height:8px"></div>'+
-    '<button type="button" class="g sm" data-act="focar">ATIVAR CAMPO DE LEITURA</button>'+
-    '</div>';
+    '<button type="button" class="g sm" data-act="focar">ATIVAR CAMPO DE LEITURA</button></div>';
 
-  h += '<button type="button" class="g vm sm" data-act="limparTudo">LIMPAR COLETA DESTE APARELHO</button>';
-
+  h+='<button type="button" class="g vm sm" data-act="limparTudo">LIMPAR COLETA DESTE APARELHO</button>';
   return h;
 }
 
 /* ==================== modal ==================== */
-function abrirModal(tit, html, botoes){
-  $("modT").innerHTML = esc(tit) + '<span id="modX">✕</span>';
-  $("modB").innerHTML = html;
-  $("modF").innerHTML = "";
+function abrirModal(tit,html,botoes){
+  $("modT").innerHTML=esc(tit)+'<span id="modX">✕</span>';
+  $("modB").innerHTML=html;
+  $("modF").innerHTML="";
   (botoes||[]).forEach(function(b){
     var el=document.createElement("button");
     el.type="button"; el.textContent=b.texto;
-    el.style.cssText = b.principal ? "background:#00479f;border-color:#00306e;color:#fff" : "";
+    el.style.cssText=b.principal?"background:#00479f;border-color:#00306e;color:#fff":"";
     el.onclick=b.acao;
     $("modF").appendChild(el);
   });
@@ -965,18 +881,17 @@ function fecharModal(){ $("mod").className=""; focarScan(); }
 
 function editarRota(){
   abrirModal("FAIXAS DA ROTA",
-    '<label>Uma faixa por linha. Exemplos:</label>'+
+    '<label>Uma faixa por linha:</label>'+
     '<textarea id="rotasTxt">'+esc(S.rotas.join("\n"))+'</textarea>'+
     '<div style="font-size:11.5px;color:#5b6675;margin-top:7px;line-height:1.5">'+
     'C101-C120 sobe de 101 a 120<br>C220-C201 desce de 220 a 201<br>'+
     'C301-C320 sobe de 301 a 320</div>',
-    [{texto:"Cancelar", acao:fecharModal},
-     {texto:"Salvar", principal:true, acao:function(){
-       var t=$("rotasTxt");
-       var v=t?t.value:"";
+    [{texto:"Cancelar",acao:fecharModal},
+     {texto:"Salvar",principal:true,acao:function(){
+       var t=$("rotasTxt"),v=t?t.value:"";
        var linhas=String(v).split(/\r?\n/).map(function(x){ return up(x).replace(/\s/g,""); })
          .filter(function(x){ return x; });
-       var validas=[], i;
+       var validas=[],i;
        for(i=0;i<linhas.length;i++){ if(parseRota(linhas[i])) validas.push(linhas[i]); }
        if(!validas.length){ toast("Nenhuma faixa válida","erro"); return; }
        S.rotas=validas;
@@ -988,21 +903,19 @@ function editarRota(){
 }
 
 function modalRota(){
-  var h="", i, e, st, cls;
+  var h="",i,e,st,cls;
   for(i=0;i<S.ordem.length;i++){
     e=S.ordem[i]; st=estadoEnd(e);
-    cls = st.estado==="ok"?"ok":(st.estado==="parcial"?"par":
-          (st.estado==="excedeu"?"ext":"pd"));
-    h += '<div class="rota '+cls+(i===S.idx?" cur":"")+'" data-go="'+i+'">'+
+    cls=st.estado==="ok"?"ok":(st.estado==="parcial"?"par":
+        (st.estado==="excedeu"?"ext":"pd"));
+    h+='<div class="rota '+cls+(i===S.idx?" cur":"")+'" data-go="'+i+'">'+
       '<span class="ix">'+((i+1<10?"0":"")+(i+1))+'</span>'+
       '<div class="d"><div class="e">'+esc(e)+'</div>'+
       '<div class="mt">'+milhar(st.col.qtd)+' / '+milhar(st.esp.qtd)+'</div></div>'+
       '<span class="n">'+(st.estado==="ok"?"✔":"")+'</span></div>';
   }
   if(!h) h='<div class="vazio">sem endereços</div>';
-  abrirModal("ROTA · "+S.ordem.length+" ENDEREÇOS", h, [
-    {texto:"Fechar", acao:fecharModal}
-  ]);
+  abrirModal("ROTA · "+S.ordem.length+" ENDEREÇOS",h,[{texto:"Fechar",acao:fecharModal}]);
 }
 
 /* ==================== navegação ==================== */
@@ -1013,51 +926,47 @@ function irEnd(passo){
   if(n>S.ordem.length-1) n=S.ordem.length-1;
   if(n===S.idx) return;
   clearTimeout(tmAvanc);
-  S.idx=n;
-  salvar(); render(); focarScan();
+  S.idx=n; salvar(); render(); focarScan();
   try{ if(navigator.vibrate) navigator.vibrate(18); }catch(e){}
 }
 function irPara(i){
   clearTimeout(tmAvanc);
-  S.idx = Math.max(0, Math.min(S.ordem.length-1, i));
-  S.tela = "inv";
-  salvar(); render(); fecharModal(); focarScan();
+  S.idx=Math.max(0,Math.min(S.ordem.length-1,i));
+  S.tela="inv"; salvar(); render(); fecharModal(); focarScan();
 }
 function agendarAvanco(){
   clearTimeout(tmAvanc);
   tmAvanc=setTimeout(function(){
-    if(S.idx < S.ordem.length-1){ irEnd(1); }
-  }, 1000);
+    if(S.idx<S.ordem.length-1) irEnd(1);
+  },1000);
 }
 
 /* ==================== campo de leitura ==================== */
 function focarScan(){
   if(S.tela!=="inv") return;
-  var inp=$("scanIn");
-  if(!inp) return;
-  setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 60);
+  var inp=$("scanIn"); if(!inp) return;
+  setTimeout(function(){ try{ inp.focus(); }catch(e){} },60);
 }
 function agendarCheck(){
   clearTimeout(tmCheck);
   tmCheck=setTimeout(function(){
-    var inp=$("scanIn");
-    if(!inp) return;
+    var inp=$("scanIn"); if(!inp) return;
     var v=String(inp.value||"").trim();
     if(v.length<8) return;
     if(!interpretar(v)) return;
     processarScan(v);
     inp.value="";
     focarScan();
-  }, 480);
+  },480);
 }
 
 /* ==================== eventos ==================== */
-document.addEventListener("click", function(ev){
+document.addEventListener("click",function(ev){
   var t=ev.target;
-  while(t && t.nodeType===1 && t!==document){
+  while(t&&t.nodeType===1&&t!==document){
     if(t.getAttribute){
       var go=t.getAttribute("data-go");
-      if(go!==null && go!==undefined && go!==""){
+      if(go!==null&&go!==undefined&&go!==""){
         ev.preventDefault(); irPara(parseInt(go,10)||0); return;
       }
       var tab=t.getAttribute("data-tab");
@@ -1065,7 +974,15 @@ document.addEventListener("click", function(ev){
       var act=t.getAttribute("data-act");
       if(act){
         ev.preventDefault();
-        if(act==="sync"){ sincronizar(); return; }
+        if(act==="sync"){
+          toast("verificando…","aviso");
+          checarPlanilha(function(ok){
+            puxarStatus();
+            if(ok) toast("planilha atualizada","ok");
+            else toast("nada em processo","aviso");
+          });
+          return;
+        }
         if(act==="edRota"){ editarRota(); return; }
         if(act==="toggleAuto"){
           S.autoAvanco=!S.autoAvanco; salvar(); render();
@@ -1073,23 +990,20 @@ document.addEventListener("click", function(ev){
           return;
         }
         if(act==="forcarOk"){
-          var end=endAtual();
-          if(!end) return;
+          var end=endAtual(); if(!end) return;
           var n=marcarEnderecoOk(end);
-          toast("Endereço "+end+" marcado OK · "+n+" linha(s)","ok");
+          toast(end+" marcado OK · "+n+" linha(s)","ok");
           render();
           if(S.autoAvanco) agendarAvanco();
           return;
         }
         if(act==="zerar"){
-          var e2=endAtual();
-          if(!e2) return;
+          var e2=endAtual(); if(!e2) return;
           abrirModal("ZERAR COLETA",
             '<div class="box am" style="margin:0">Apagar as leituras de <b>'+esc(e2)+
-            '</b> neste aparelho?<br><br>As marcações já enviadas ao desktop não são '+
-            'desfeitas.</div>',
-            [{texto:"Cancelar", acao:fecharModal},
-             {texto:"Zerar", principal:true, acao:function(){
+            '</b> neste aparelho?<br><br>As marcações já enviadas não são desfeitas.</div>',
+            [{texto:"Cancelar",acao:fecharModal},
+             {texto:"Zerar",principal:true,acao:function(){
                delete S.coleta[endNorm(e2)];
                salvar(); fecharModal(); render();
                toast("Coleta de "+e2+" zerada","aviso");
@@ -1101,10 +1015,9 @@ document.addEventListener("click", function(ev){
           abrirModal("LIMPAR COLETA",
             '<div class="box vm" style="margin:0">Apagar toda a coleta deste aparelho? '+
             'As marcações no Firebase continuam.</div>',
-            [{texto:"Cancelar", acao:fecharModal},
-             {texto:"Apagar", principal:true, acao:function(){
-               S.coleta={};
-               salvar(); fecharModal(); render();
+            [{texto:"Cancelar",acao:fecharModal},
+             {texto:"Apagar",principal:true,acao:function(){
+               S.coleta={}; salvar(); fecharModal(); render();
                toast("Coleta apagada","aviso");
              }}]);
           return;
@@ -1114,7 +1027,7 @@ document.addEventListener("click", function(ev){
     }
     t=t.parentNode;
   }
-}, false);
+},false);
 
 function ligarFixo(){
   $("bPrev").onclick=function(){ irEnd(-1); };
@@ -1126,8 +1039,8 @@ function ligarFixo(){
 
   var inp=$("scanIn");
   if(inp){
-    inp.addEventListener("keydown", function(e){
-      if(e.key==="Enter" || e.keyCode===13 || e.key==="Tab" || e.keyCode===9){
+    inp.addEventListener("keydown",function(e){
+      if(e.key==="Enter"||e.keyCode===13||e.key==="Tab"||e.keyCode===9){
         e.preventDefault();
         var v=inp.value;
         inp.value="";
@@ -1138,23 +1051,28 @@ function ligarFixo(){
       }
       agendarCheck();
     });
-    inp.addEventListener("input", agendarCheck);
+    inp.addEventListener("input",agendarCheck);
   }
 
-  document.addEventListener("keydown", function(e){
+  document.addEventListener("keydown",function(e){
     if($("mod").className==="on"){
       if(e.key==="Escape") fecharModal();
       return;
     }
-    if(e.key==="ArrowRight" && S.tela==="inv"){ irEnd(1); }
-    if(e.key==="ArrowLeft" && S.tela==="inv"){ irEnd(-1); }
-  }, false);
+    if(S.tela==="inv"){
+      if(e.key==="ArrowRight") irEnd(1);
+      if(e.key==="ArrowLeft") irEnd(-1);
+    }
+  },false);
 
-  document.addEventListener("visibilitychange", function(){
-    if(!document.hidden){ puxarStatus(); focarScan(); }
-  }, false);
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden){
+      checarPlanilha(function(ok){ if(ok) puxarStatus(); });
+      focarScan();
+    }
+  },false);
 
-  document.addEventListener("click", function(){ if(S.tela==="inv") focarScan(); }, false);
+  document.addEventListener("click",function(){ if(S.tela==="inv") focarScan(); },false);
 }
 
 /* ==================== início ==================== */
@@ -1166,13 +1084,13 @@ function iniciar(){
     toast("comum.js não carregou","erro");
     return;
   }
-  sincronizar();
+  checarPlanilha(function(ok){ if(ok) puxarStatus(); });
   ligarPoll();
   focarScan();
 }
 
 if(document.readyState==="loading"){
-  document.addEventListener("DOMContentLoaded", iniciar, false);
+  document.addEventListener("DOMContentLoaded",iniciar,false);
 } else {
   iniciar();
 }
